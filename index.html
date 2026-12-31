@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SONIC ARCHIVE — Non-Verbal Audio Ledger</title>
+<style>
+  :root { --bg: #FAFAFA; --fg: #111111; --muted: #666666; --line: #E2E2E2; --accent: #FF3B00; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; line-height: 1.5; }
+  .mono { font-family: "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 12px; }
+  .serif { font-family: Georgia, "Times New Roman", serif; }
+  header { display: flex; justify-content: space-between; align-items: baseline; padding: 24px 32px; border-bottom: 1px solid var(--fg); }
+  header h1 { font-size: 20px; letter-spacing: -0.02em; font-weight: 600; }
+  .status { display: inline-flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; background: var(--accent); border-radius: 50%; }
+  .grid { display: grid; grid-template-columns: 240px 1fr 320px; min-height: calc(100vh - 73px); }
+  aside, main, section { padding: 24px; border-right: 1px solid var(--line); }
+  section { border-right: none; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 12px; display: block; }
+  .track-item { padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .track-item:hover, .track-item.active { color: var(--accent); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; }
+  .kpi { border-top: 1px solid var(--fg); padding-top: 12px; }
+  .kpi-val { font-size: 28px; font-weight: 500; margin-top: 4px; }
+  .card { border: 1px solid var(--line); padding: 16px; margin-bottom: 16px; background: #FFF; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } aside, main { border-right: none; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="serif">SONIC ARCHIVE <span class="mono" style="color:var(--muted);font-weight:400;">/ NON-VERBAL KPI LEDGER</span></h1>
+  <div class="status mono"><span class="dot"></span><span id="sync-status">SYNCING...</span></div>
+</header>
+<div class="grid">
+  <aside>
+    <span class="label mono">01 / INDEX</span>
+    <div id="track-list"></div>
+  </aside>
+  <main>
+    <span class="label mono">02 / ACOUSTIC METRICS</span>
+    <h2 id="track-title" class="serif" style="font-size:32px;font-weight:400;">—</h2>
+    <p id="track-meta" class="mono" style="color:var(--muted);margin-top:6px;"></p>
+    <div class="kpi-grid" id="kpi-grid"></div>
+  </main>
+  <section>
+    <span class="label mono">03 / EVIDENCE LEDGER</span>
+    <div class="card">
+      <span class="label mono">SCIENTIFIC LAYER</span>
+      <p id="sci-note" style="font-size:13px;"></p>
+    </div>
+    <div class="card">
+      <span class="label mono">EMPIRICAL / RETENTION DIAGNOSIS</span>
+      <p id="emp-note" style="font-size:13px;"></p>
+    </div>
+  </section>
+</div>
+<script>
+const DEMO = [{ filename: "Demo_Lofi_Study", category: "lofi", duration_sec: 90, bpm: 74.2, spectral_centroid_hz: 1120.5, lufs: -18.4, dynamic_range_db: 7.2, first_3s_delta_db: 4.1, first_3s_vs_track_ratio: 0.92, analyzed_at: "DEMO" }];
+const SCI = {
+  lofi: "저역대(Low-pass) 필터링과 예측 가능한 루프로 저강도 각성 상태를 유지합니다.",
+  sleep: "60–80 BPM 구간은 안정 시 심박수와 동기화되어 부교감신경을 활성화합니다 (NIH, 2025).",
+  noise: "평탄한 스펙트럼으로 외부 돌발 소음을 마스킹합니다 (MIT, 2026).",
+  viral: "명확한 리듬 훅과 정서적 투명성이 즉각적인 신체·정서 동기화를 유도합니다.",
+  reels: "초반 3초 내 에너지 낙폭과 중·고역대 선명도가 시청 지속률(Retention)을 방어합니다.",
+  ad: "짧은 멜로디와 고유 음색(Timbre)이 브랜드 장기 기억 인코딩을 강화합니다."
+};
+function parseCSV(text) {
+  const [head, ...rows] = text.trim().split(/\r?\n/);
+  const keys = head.split(",").map(s => s.trim());
+  return rows.filter(Boolean).map(r => {
+    const vals = r.split(",");
+    return Object.fromEntries(keys.map((k, i) => [k, (vals[i] || "").trim()]));
+  });
+}
+function render(data) {
+  const list = document.getElementById("track-list");
+  list.innerHTML = "";
+  data.forEach((d, idx) => {
+    const el = document.createElement("div");
+    el.className = "track-item mono" + (idx === 0 ? " active" : "");
+    el.innerHTML = `<span>${d.filename}</span><span style="color:var(--muted)">${d.category || "auto"}</span>`;
+    el.onclick = () => {
+      document.querySelectorAll(".track-item").forEach(n => n.classList.remove("active"));
+      el.classList.add("active");
+      show(d);
+    };
+    list.appendChild(el);
+  });
+  if (data.length) show(data[0]);
+}
+function show(d) {
+  const cat = (d.category || "lofi").toLowerCase();
+  document.getElementById("track-title").textContent = d.filename;
+  document.getElementById("track-meta").textContent = `CATEGORY: ${cat.toUpperCase()}  |  ANALYZED: ${d.analyzed_at || "-"}  |  DURATION: ${d.duration_sec}s`;
+  const kpis = [
+    ["BPM", d.bpm], ["CENTROID (Hz)", d.spectral_centroid_hz], ["LUFS", d.lufs],
+    ["DYNAMIC RANGE (dB)", d.dynamic_range_db], ["3S DELTA (dB)", d.first_3s_delta_db], ["3S / TRACK RATIO", d.first_3s_vs_track_ratio]
+  ];
+  document.getElementById("kpi-grid").innerHTML = kpis.map(([k, v]) => `<div class="kpi"><span class="label mono">${k}</span><div class="kpi-val mono">${v}</div></div>`).join("");
+  document.getElementById("sci-note").textContent = SCI[cat] || SCI.reels;
+  const hook = Number(d.first_3s_vs_track_ratio) >= 1.0 ? "초반 3초부터 평균 이상의 에너지로 주의력을 즉각 탈취하는 구조입니다." : "초반 빌드업 후 에너지를 전개하는 안정형 구조입니다.";
+  document.getElementById("emp-note").textContent = hook;
+}
+fetch(`./audio_features.csv?t=${Date.now()}`)
+  .then(r => { if (!r.ok) throw new Error(); return r.text(); })
+  .then(t => { document.getElementById("sync-status").textContent = "SYNCED: ./audio_features.csv"; render(parseCSV(t)); })
+  .catch(() => { document.getElementById("sync-status").textContent = "FALLBACK: DEMO ARCHIVE"; render(DEMO); });
+</script>
+</body>
+</html>
