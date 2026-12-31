@@ -16,7 +16,15 @@ MAX_DURATION_SEC = 90
 
 
 def stream_audio_to_memory(url: str) -> np.ndarray:
-    yt_cmd = ["yt-dlp", "-f", "bestaudio/best", "-o", "-", "--quiet", "--no-warnings", url]
+    yt_cmd = [
+        "yt-dlp",
+        "-f", "bestaudio/best",
+        "--no-playlist",
+        "--extractor-args", "youtube:player_client=android,ios",
+        "-o", "-",
+        "--no-warnings",
+        url,
+    ]
     ffmpeg_cmd = [
         "ffmpeg", "-i", "pipe:0", "-f", "f32le", "-acodec", "pcm_f32le",
         "-ac", "1", "-ar", str(SAMPLE_RATE), "-t", str(MAX_DURATION_SEC),
@@ -25,10 +33,15 @@ def stream_audio_to_memory(url: str) -> np.ndarray:
     yt_proc = subprocess.Popen(yt_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     ff_proc = subprocess.Popen(ffmpeg_cmd, stdin=yt_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     yt_proc.stdout.close()
+
     raw_bytes, ff_err = ff_proc.communicate()
+    yt_err = yt_proc.stderr.read().decode("utf-8", errors="ignore").strip()
     yt_proc.wait()
+
     if not raw_bytes:
-        raise RuntimeError(f"스트림 로드 실패: {ff_err.decode('utf-8', errors='ignore')}")
+        raise RuntimeError(
+            f"스트림 로드 실패 | yt-dlp: {yt_err or '없음'} | ffmpeg: {ff_err.decode('utf-8', errors='ignore').strip()}"
+        )
     return np.frombuffer(raw_bytes, dtype=np.float32).copy()
 
 
